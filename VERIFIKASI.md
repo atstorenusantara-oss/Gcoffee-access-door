@@ -3,12 +3,13 @@
 Build dapat diperiksa dengan `pio run`. Pengujian berikut membutuhkan ESP32,
 reader, kartu, dan browser fisik; jangan dianggap sudah lulus hanya dari build.
 
-1. Boot: GPIO4 dan GPIO15 HIGH. WiFi Gcoffee-Admin belum muncul.
+1. Boot: GPIO4 dan GPIO15 HIGH. WiFi Gcoffee-Admin langsung muncul.
 2. Scan kartu awal 4A00A93465: output LOW sekitar 3 detik, lalu HIGH.
    Scan kartu lain / frame checksum salah tidak mengaktifkan output.
-3. Tekan tombol singkat: AP tetap mati. Tahan 3 detik: AP aktif.
+3. AP tetap aktif tanpa menekan tombol. Tahan tombol 3 detik saat AP aktif:
+   tidak ada perubahan dan sesi yang sedang login tidak terputus.
 4. Buka / tanpa login: hanya form PIN; tidak ada nama / ID karyawan.
-   POST /open, /employee, /enroll, /commit, /cancel, /pin, /logout, /stop
+   POST /open, /employee, /enroll, /commit, /cancel, /pin, /logout
    tanpa cookie sesi harus ditolak 401. GET /status juga ditolak.
 5. Login PIN salah 5 kali: percobaan berikutnya ditolak 60 detik. PIN benar
    memberi akses dashboard. POST dengan cookie valid tetapi token CSRF salah
@@ -25,8 +26,10 @@ reader, kartu, dan browser fisik; jangan dianggap sudah lulus hanya dari build.
 12. Ganti PIN, login ulang. Reset / cabut catu, lalu pastikan nama, status,
     kartu pengganti, dan PIN baru tetap berlaku; kartu awal tidak muncul kembali.
 13. Logout: cookie lama tidak dapat membuka pintu atau mengubah data.
-14. Diamkan dashboard 5 menit: WiFi mati walaupun status dipolling otomatis.
-    Akses RFID normal tetap berjalan. Tahan tombol kembali: wajib login ulang.
+14. Diamkan dashboard 5 menit: WiFi tetap aktif, tetapi sesi berakhir walaupun
+    status dipolling otomatis (halaman kembali ke login). Akses RFID tetap berjalan.
+    Sambungkan 2 HP sekaligus: keduanya bisa terhubung; login di HP kedua
+    mengakhiri sesi HP pertama.
 
 ## Jam dan log absensi
 
@@ -85,7 +88,7 @@ Pengujian berikut memerlukan perangkat cadangan dan belum digantikan oleh build:
     POST /firmware tanpa sesi ditolak 401; cookie valid tetapi header
     X-CSRF-Token salah/kosong ditolak 403 sebelum menulis flash.
 31. Pilih firmware.bin hasil build: progress berjalan, pesan berhasil muncul,
-    perangkat restart, AP mati. Aktifkan AP lagi, login dan sinkronkan jam.
+    perangkat restart, AP menyala lagi. Sambungkan ulang, login dan sinkronkan jam.
     Nama, kartu, PIN dan CSV aktivitas lama tetap ada. Ulangi OTA ke slot lainnya.
 32. Coba source, bootloader, merged binary, image chip lain, file kosong, file
     lebih besar dari slot, header ukuran salah, dan checksum SHA256 salah.

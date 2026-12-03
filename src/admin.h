@@ -8,7 +8,9 @@
 constexpr int BUTTON_PIN = 23;
 constexpr char AP_SSID[] = "Gcoffee-Admin";
 #include "config.h"
-constexpr unsigned long ADMIN_IDLE_MS = 300000, ENROLL_MS = 60000;
+// AP selalu menyala; ADMIN_IDLE_MS hanya membatasi umur sesi login.
+constexpr unsigned long ADMIN_IDLE_MS = 300000, ENROLL_MS = 60000, AP_RETRY_MS = 30000;
+constexpr int AP_MAX_CLIENTS = 4;
 struct Employee { char name[41]; char card[11]; uint8_t active; };
 Employee employees[5] = {};
 Preferences prefs;
@@ -141,10 +143,10 @@ void showHome() {
   lastAdminMs = millis();
   String body = "<p class='notice' id='status'>" + escapeHtml(notice) + "</p>";
   if (!storageReady) body += "<p>NVS gagal. Perubahan data tidak dapat disimpan.</p>";
-  body += attendancePanel();
-  body += firmwarePanel();
   body += "<section><h2>Kontrol pintu</h2>" + postForm("/open") + "<button>Buka pintu 3 detik</button></form>"
     "<p class='muted'>Relay GPIO4 dan LED GPIO15 aktif LOW.</p></section>";
+  body += attendancePanel();
+  body += firmwarePanel();
   for (int i = 0; i < 5; ++i) {
     Employee& e = employees[i];
     body += "<section><h2>K00" + String(i + 1) + " — " + escapeHtml(e.name) + "</h2><p>Kartu: <b>" +
@@ -159,24 +161,23 @@ void showHome() {
   body += "<section><h2>Ganti PIN</h2>" + postForm("/pin") + "<label>PIN saat ini</label><input name='old' type='password' required>"
     "<label>PIN baru (6–12 angka)</label><input name='pin' type='password' pattern='[0-9]{6,12}' required>"
     "<label>Ulangi PIN baru</label><input name='confirm' type='password' required><br><button>Simpan PIN baru</button></form></section>";
-  body += postForm("/logout") + "<button>Keluar</button></form>" + postForm("/stop") + "<button>Matikan mode admin / WiFi</button></form>"
-    "<p class='muted'>Mode admin mati setelah 5 menit tanpa aktivitas.</p>"
+  body += postForm("/logout") + "<button>Keluar</button></form>"
+    "<p class='muted'>WiFi admin selalu aktif. Sesi login berakhir setelah 5 menit tanpa aktivitas.</p>"
     "<script>setInterval(async()=>{try{let r=await fetch('/status',{cache:'no-store'});if(r.status===401){location.href='/';return;}"
     "if(r.ok)document.getElementById('status').textContent=await r.text();}catch(e){}},2000);</script>";
   server.send(200, "text/html; charset=utf-8", page("Dashboard admin", body));
 }
-void stopAdmin() {
-  cancelEnrollment(); sessionToken = ""; csrfToken = "";
-  server.stop(); WiFi.softAPdisconnect(true); WiFi.mode(WIFI_OFF); adminMode = false;
-  Serial.println("Mode admin dan WiFi dimatikan.");
-}
+unsigned long apAttemptMs = 0;
 void startAdmin() {
-  if (adminMode) { lastAdminMs = millis(); return; }
+  if (adminMode) return;
+  apAttemptMs = millis();
   WiFi.mode(WIFI_AP);
-  if (!WiFi.softAP(AP_SSID, AP_PASSWORD, 1, false, 1)) { WiFi.mode(WIFI_OFF); Serial.println("Gagal memulai AP."); return; }
+  if (!WiFi.softAP(AP_SSID, AP_PASSWORD, 1, false, AP_MAX_CLIENTS)) {
+    WiFi.mode(WIFI_OFF); Serial.println("Gagal memulai AP; dicoba lagi dalam 30 detik."); return;
+  }
   loginToken = randomToken(); sessionToken = ""; csrfToken = "";
-  adminMode = true; lastAdminMs = millis(); server.begin();
-  Serial.print("Mode admin aktif. Buka http://"); Serial.println(WiFi.softAPIP());
+  adminMode = true; server.begin();
+  Serial.print("WiFi admin aktif. Buka http://"); Serial.println(WiFi.softAPIP());
 }
 void setupRoutes() {
   const char* headers[] = {"Cookie", "X-CSRF-Token", "X-Firmware-Size", "X-Firmware-SHA256"}; server.collectHeaders(headers, 4);
@@ -252,10 +253,6 @@ void setupRoutes() {
     cancelEnrollment(); sessionToken = ""; csrfToken = "";
     server.sendHeader("Set-Cookie", "GCSESSION=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"); redirectHome();
   });
-  server.on("/stop", HTTP_POST, [] {
-    if (!requireAdmin(true)) return;
-    server.send(200, "text/plain", "Mode admin dimatikan. Tahan tombol 3 detik untuk mengaktifkan kembali."); stopAdmin();
-  });
   server.onNotFound([] { noCache(); server.send(404, "text/plain", "Halaman tidak ditemukan."); });
 }
 void handleValidCard(const String& card) {
@@ -290,8 +287,8 @@ void setupAdmin() {
     buzzerTimer = nullptr;
     Serial.println("Timer buzzer gagal dibuat; buzzer dinonaktifkan.");
   }
-  loadStorage(); setupAttendance(); setupRoutes(); setupAttendanceRoutes(); WiFi.mode(WIFI_OFF);
-  Serial.println("Tahan tombol GPIO23 selama 3 detik untuk WiFi admin.");
+  loadStorage(); setupAttendance(); setupRoutes(); setupAttendanceRoutes();
+  startAdmin();  // AP selalu menyala sejak boot agar pintu bisa dibuka lewat WiFi.
 }
 void pollAdmin() {
   pollFirmware();
@@ -302,12 +299,11 @@ void pollAdmin() {
   if (now - changedMs >= 30 && stable != raw) {
     stable = raw; if (stable == LOW) { pressedMs = now; handled = false; }
   }
+  // Tombol tahan 3 detik / percobaan ulang otomatis jika AP gagal menyala.
   if (stable == LOW && !handled && now - pressedMs >= 3000) { handled = true; startAdmin(); }
+  if (!adminMode && now - apAttemptMs >= AP_RETRY_MS) startAdmin();
   if (adminMode) {
-    if (millis() - lastAdminMs >= ADMIN_IDLE_MS) stopAdmin();
-    else {
-      if (enrollSlot >= 0 && millis() - enrollStartMs >= ENROLL_MS) { cancelEnrollment(); notice = "Waktu pendaftaran habis."; }
-      server.handleClient();
-    }
+    if (enrollSlot >= 0 && millis() - enrollStartMs >= ENROLL_MS) { cancelEnrollment(); notice = "Waktu pendaftaran habis."; }
+    server.handleClient();
   }
 }

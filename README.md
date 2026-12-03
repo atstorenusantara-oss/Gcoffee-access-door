@@ -5,7 +5,7 @@ Program membaca ID kartu beserta checksum dan menampilkannya melalui serial.
 Kartu terdaftar dan aktif dengan checksum valid menyalakan relay GPIO4 dan LED
 tombol GPIO15 (keduanya aktif LOW) selama 3 detik. Scan valid kartu terdaftar
 berikutnya mengulang durasi 3 detik. Saat boot keduanya diatur mati (HIGH).
-Tombol GPIO23 mengaktifkan mode admin jika ditahan 3 detik.
+WiFi admin (access point) selalu menyala sejak boot agar pintu dapat dibuka lewat HP.
 GPIO22 menjadi output buzzer aktif LOW: kartu terdaftar dan aktif berbunyi
 sekali 150 ms; kartu tidak terdaftar/nonaktif berbunyi sekali 800 ms.
 Buzzer mati (HIGH) saat boot. Timer berjalan tanpa delay sehingga pembacaan,
@@ -19,17 +19,21 @@ atau dinonaktifkan, restart tidak mengembalikan kartu awal tersebut.
 
 ## Dashboard admin dari HP / laptop
 
-1. Pasang tombol antara **GPIO23 dan GND** (`INPUT_PULLUP`, tanpa catu eksternal).
-2. Setelah upload, tahan tombol 3 detik. WiFi admin aktif; serial menampilkan IP.
+1. Setelah upload / menyala, WiFi admin langsung aktif; serial menampilkan IP.
+2. Tombol opsional **GPIO23–GND** (`INPUT_PULLUP`): tahan 3 detik untuk menyalakan
+   ulang AP jika gagal. AP juga dicoba ulang otomatis setiap 30 detik.
 3. Hubungkan HP ke WiFi **Gcoffee-Admin**, password sesuai `AP_PASSWORD` di `src/config.h`.
    Pilih tetap terhubung jika HP memberi tahu jaringan tidak memiliki internet.
 4. Buka **http://192.168.4.1** di browser (HTTP, bukan HTTPS).
 5. Masukkan PIN awal sesuai `INITIAL_PIN` di `src/config.h`. Ganti PIN melalui dashboard setelah login.
 
-WiFi hanya aktif setelah tombol ditekan dan mati setelah 5 menit tanpa aktivitas
-admin. Pembaruan status otomatis tidak memperpanjang waktu ini. Satu perangkat
-dapat terhubung ke AP pada satu waktu. Login salah 5 kali dibatasi selama 60 detik.
-Logout mengakhiri sesi dan pendaftaran; tombol Matikan mode admin mematikan WiFi.
+WiFi selalu aktif dan tidak dimatikan dari dashboard. Sesi login berakhir setelah
+5 menit tanpa aktivitas (pembaruan status otomatis tidak memperpanjangnya), lalu
+perlu login ulang. Maksimal 4 perangkat terhubung ke AP; hanya satu sesi login
+berlaku pada satu waktu. Login salah 5 kali dibatasi selama 60 detik.
+Logout mengakhiri sesi dan pendaftaran. Karena AP selalu terlihat, gunakan
+password WiFi yang panjang dan PIN admin yang tidak mudah ditebak.
+Tombol **Buka pintu 3 detik** berada paling atas dashboard.
 PIN baru tersimpan di NVS; password WiFi dapat diubah pada `src/config.h` lalu upload.
 
 ## Sinkronisasi waktu tanpa RTC
@@ -97,7 +101,7 @@ flash** jika ingin mempertahankan log. Partisi default tetap dipakai, NVS tidak 
 
 Dashboard menyediakan nama/status lima karyawan, pendaftaran/ganti kartu,
 penggantian PIN, dan tombol buka pintu 3 detik. Semua tindakan memerlukan login
-dan token formulir. Tombol fisik tidak langsung membuka pintu.
+dan token formulir. Tombol fisik GPIO23 tidak membuka pintu.
 
 ### Daftarkan atau ganti kartu
 
@@ -127,11 +131,11 @@ Upload biasa dengan partisi tetap mempertahankan NVS. Versi Arduino IDE di
    `pio run --target upload`. Firmware lama belum memiliki endpoint upload ini.
 2. Untuk pembaruan berikutnya, jalankan `pio run`. Ambil file aplikasi
    `.pio/build/esp32dev/firmware.bin` dan simpan di HP/laptop yang membuka dashboard.
-3. Tahan tombol admin 3 detik, sambungkan ke WiFi Gcoffee-Admin, buka
+3. Sambungkan ke WiFi Gcoffee-Admin, buka
    `http://192.168.4.1`, lalu login menggunakan PIN admin.
 4. Di bagian **Upload program / firmware**, pilih `firmware.bin`, tekan
    **Upload firmware**, lalu konfirmasi. Tunggu pesan berhasil dan restart.
-5. Setelah restart, tahan tombol admin lagi, sambungkan WiFi, login kembali,
+5. Setelah restart, sambungkan WiFi lagi, login kembali,
    lalu sinkronkan jam dari HP/laptop.
 
 Upload menerima **binary aplikasi ESP32 klasik**, bukan `.cpp`, `.ino`, ZIP,
